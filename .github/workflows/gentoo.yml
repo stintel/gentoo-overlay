@@ -1,0 +1,67 @@
+name: Gentoo
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gentoo-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Identify changed packages
+        id: changes
+        run: |
+          bash .github/ci/changed-packages.sh | tee "$RUNNER_TEMP/packages"
+          if [[ -s $RUNNER_TEMP/packages ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Start Gentoo amd64
+        id: gentoo
+        if: steps.changes.outputs.build
+        run: |
+          # Docker drops CAP_SYS_ADMIN, so Portage cannot unshare IPC,
+          # network or PID namespaces. Disable only those three features
+          # to avoid repeated EPERM warnings. Keep the filesystem sandboxes
+          # and do not grant extra privileges to pull request builds.
+          docker run --detach --rm --name gentoo \
+            -e FEATURES="-ipc-sandbox -network-sandbox -pid-sandbox" \
+            -v "$GITHUB_WORKSPACE:/var/db/repos/stintel:ro" \
+            -v "$GITHUB_WORKSPACE/.github/ci/overlay.conf:/etc/portage/repos.conf/overlay.conf:ro" \
+            -w /var/db/repos/stintel \
+            gentoo/stage3:amd64-openrc sleep infinity
+          docker exec gentoo bash -c 'echo "verbose = off" >> /etc/wgetrc'
+
+      - name: Sync Gentoo and GURU
+        if: steps.changes.outputs.build
+        run: docker exec gentoo emaint sync -a
+
+      - name: Install pkgcheck
+        if: steps.changes.outputs.build
+        run: docker exec gentoo emerge --getbinpkg --oneshot dev-util/pkgcheck
+
+      - name: Check packages with pkgcheck
+        if: steps.changes.outputs.build
+        run: xargs docker exec gentoo pkgcheck scan --exit=error < "$RUNNER_TEMP/packages"
+
+      - name: Build packages with Portage
+        if: steps.changes.outputs.build
+        run: xargs docker exec gentoo bash .github/ci/build.sh < "$RUNNER_TEMP/packages"
+
+      - name: Stop Gentoo
+        if: always() && steps.gentoo.outcome == 'success'
+        run: docker rm --force gentoo
