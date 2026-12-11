@@ -1,0 +1,193 @@
+# Copyright 2024-2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+EAPI=8
+
+RUST_MIN_VER="1.96.0"
+CRATES="
+	adler2@2.0.1
+	aho-corasick@1.1.5
+	ansi_colours@1.2.3
+	anstream@1.0.1
+	anstyle-parse@1.0.1
+	anstyle-query@1.1.6
+	anstyle-wincon@3.0.12
+	anstyle@1.0.15
+	anyhow@1.0.105
+	autocfg@1.5.1
+	base64@0.23.1
+	bat@0.27.0
+	bincode@1.3.3
+	bit-set@0.8.0
+	bit-vec@0.8.0
+	bitflags@2.13.2
+	bstr@1.14.0
+	bytemuck@1.25.2
+	bytesize@2.7.0
+	cargo-subcommand-metadata@0.1.0
+	cfg-if@1.0.5
+	clap-cargo@0.19.1
+	clap@4.6.10
+	clap_builder@4.6.10
+	clap_derive@4.6.9
+	clap_lex@1.1.2
+	clircle@0.6.1
+	colorchoice@1.0.6
+	console@0.16.8
+	content_inspector@0.2.4
+	convert_case@0.10.0
+	core_detect@1.0.0
+	crc32fast@1.5.6
+	crossbeam-channel@0.5.17
+	crossbeam-utils@0.8.23
+	crossterm@0.29.0
+	crossterm_winapi@0.9.1
+	darling@0.24.1
+	darling_core@0.24.1
+	darling_macro@0.24.1
+	deranged@0.5.9
+	derive_more-impl@2.1.1
+	derive_more@2.1.1
+	document-features@0.2.12
+	either@1.19.0
+	encode_unicode@1.0.0
+	encoding_rs@0.8.44
+	equivalent@1.0.3
+	errno@0.3.15
+	fancy-regex@0.16.2
+	fastrand@2.5.0
+	flate2@1.1.11
+	fnv@1.0.7
+	fs-err@3.3.2
+	getrandom@0.4.4
+	globset@0.4.22
+	grep-cli@0.1.13
+	hashbrown@0.17.2
+	heck@0.5.0
+	home@0.5.12
+	ident_case@1.0.1
+	indexmap@2.14.2
+	is_terminal_polyfill@1.70.2
+	itertools@0.14.0
+	itoa@1.0.19
+	libc@0.2.191
+	linux-raw-sys@0.12.1
+	litrs@1.1.0
+	lock_api@0.4.14
+	log@0.4.35
+	memchr@2.8.4
+	miniz_oxide@0.9.1
+	minus@5.8.0
+	mio@1.2.5
+	multiversion_no_op@1.0.0
+	nu-ansi-term@0.50.3
+	num-conv@0.2.2
+	once_cell@1.21.4
+	once_cell_polyfill@1.70.2
+	parking_lot@0.12.5
+	parking_lot_core@0.9.12
+	path_abs@0.5.1
+	plist@1.10.5
+	powerfmt@0.2.1
+	prettyplease@0.2.37
+	prettyplease@0.3.0
+	proc-macro2@1.0.107
+	quick-xml@0.42.0
+	quote@1.0.47
+	r-efi@7.2.0
+	redox_syscall@0.5.18
+	regex-automata@0.4.19
+	regex-syntax@0.8.12
+	regex@1.13.2
+	rgb@0.8.53
+	rustc_version@0.4.1
+	rustix@1.1.6
+	rustversion@1.0.23
+	ryu@1.0.23
+	same-file@1.0.6
+	scopeguard@1.2.0
+	semver@1.0.28
+	serde@1.0.230
+	serde_core@1.0.230
+	serde_derive@1.0.230
+	serde_spanned@1.1.3
+	serde_with@3.25.0
+	serde_with_macros@3.25.0
+	serde_yaml@0.9.34+deprecated
+	shell-words@1.1.1
+	shlex@2.0.1
+	signal-hook-mio@0.2.5
+	signal-hook-registry@1.4.9
+	signal-hook@0.3.18
+	simd-adler32@0.3.10
+	simdutf8@0.1.5
+	smallvec@1.16.6
+	std_prelude@0.2.12
+	strsim@0.11.1
+	syn-select-next@0.4.0-alpha.1
+	syn@2.0.119
+	syn@3.0.10
+	syntect@5.3.0
+	tempfile@3.27.0
+	termcolor@1.4.1
+	terminal-colorsaurus@1.0.3
+	terminal-trx@0.2.6
+	textwrap@0.16.4
+	thiserror-impl@2.0.21
+	thiserror@2.0.21
+	time-core@0.1.9
+	time-macros@0.2.32
+	time@0.3.55
+	toml@1.2.3+spec-1.1.0
+	toml_datetime@1.1.3+spec-1.1.0
+	toml_parser@1.1.7+spec-1.1.0
+	toml_writer@1.2.0+spec-1.1.0
+	toolchain_find@0.5.1
+	unicode-ident@1.0.27
+	unicode-segmentation@1.14.0
+	unicode-width@0.2.3
+	unsafe-libyaml@0.2.11
+	utf8parse@0.2.2
+	walkdir@2.5.1
+	wasi@0.11.1+wasi-snapshot-preview1
+	winapi-i686-pc-windows-gnu@0.4.0
+	winapi-util@0.1.11
+	winapi-x86_64-pc-windows-gnu@0.4.0
+	winapi@0.3.9
+	windows-core@0.56.0
+	windows-implement@0.56.0
+	windows-interface@0.56.0
+	windows-link@0.101.0
+	windows-link@0.2.1
+	windows-result@0.1.2
+	windows-sys@0.101.0
+	windows-sys@0.61.2
+	windows-targets@0.52.6
+	windows@0.56.0
+	windows_aarch64_gnullvm@0.52.6
+	windows_aarch64_msvc@0.52.6
+	windows_i686_gnu@0.52.6
+	windows_i686_gnullvm@0.52.6
+	windows_i686_msvc@0.52.6
+	windows_x86_64_gnu@0.52.6
+	windows_x86_64_gnullvm@0.52.6
+	windows_x86_64_msvc@0.52.6
+	winnow@1.0.5
+	xterm-color@1.0.2
+	zlib-rs@0.6.9
+"
+
+inherit cargo
+
+DESCRIPTION="Cargo subcommand to show result of macro expansion"
+HOMEPAGE="https://github.com/dtolnay/cargo-expand"
+SRC_URI="
+	https://github.com/dtolnay/cargo-expand/archive/refs/tags/${PV}.tar.gz -> ${P}.tar.gz
+	${CARGO_CRATE_URIS}
+"
+
+LICENSE="|| ( Apache-2.0 MIT )"
+# Dependent crate licenses
+LICENSE+=" Apache-2.0 BSD LGPL-3+ MIT Unicode-3.0 ZLIB"
+SLOT="0"
+KEYWORDS="~amd64"
