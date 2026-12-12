@@ -42,6 +42,7 @@ jobs:
             -e FEATURES="-ipc-sandbox -network-sandbox -pid-sandbox" \
             -v "$GITHUB_WORKSPACE:/var/db/repos/stintel:ro" \
             -v "$GITHUB_WORKSPACE/.github/ci/overlay.conf:/etc/portage/repos.conf/overlay.conf:ro" \
+            -v "$GITHUB_WORKSPACE/.github/ci/package.use:/etc/portage/package.use/overlay:ro" \
             -w /var/db/repos/stintel \
             gentoo/stage3:amd64-openrc sleep infinity
           docker exec gentoo bash -c 'echo "verbose = off" >> /etc/wgetrc'

@@ -1,0 +1,6 @@
+# Build the external module against Gentoo's prepared distribution kernel.
+# The container has no boot image to update.
+sys-fs/bcachefs-tools dist-kernel -initramfs verify-sig
+sys-kernel/gentoo-kernel-bin -initramfs
+dev-lang/rust-bin rust-src
+dev-lang/rust rust-src
