@@ -1,0 +1,9 @@
+The translated duration format is only available at runtime.
+
+--- a/format.cpp
++++ b/format.cpp
+@@ -28,3 +28,3 @@
+     // TRANSLATOR: Time format. For HH:MM:SS use "{:02}:{:02}:{:02}" without the quotes.
+-    return fmt::format(_("{:02}:{:02}:{:02}"), hours, minutes, seconds);
++    return fmt::format(fmt::runtime(_("{:02}:{:02}:{:02}")), hours, minutes, seconds);
+ }

@@ -40,7 +40,11 @@ BDEPEND="
 	virtual/pkgconfig
 "
 
-PATCHES=( "${FILESDIR}/${P}-link-zlib.patch" )
+PATCHES=(
+	"${FILESDIR}/${P}-link-zlib.patch"
+	"${FILESDIR}/${P}-fmt-runtime.patch"
+	"${FILESDIR}/${P}-ignore-unsupported-calls.patch"
+)
 
 src_configure() {
 	local mycmakeargs=(
