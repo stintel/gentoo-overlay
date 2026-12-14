@@ -1,8 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-echo '*/*::stintel ~amd64' > /etc/portage/package.accept_keywords/stintel
-
 targets=()
 for package in "$@"; do
 	if portageq best_visible / "$package::stintel"; then
