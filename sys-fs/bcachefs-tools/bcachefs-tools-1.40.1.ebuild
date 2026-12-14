@@ -80,11 +80,6 @@ src_unpack() {
 }
 
 src_compile() {
-	# The vendored release replaces upstream's .cargo/config.toml,
-	# dropping the per-crate opt-in to unstable kernel Rust features.
-	local -x RUSTC_BOOTSTRAP=bcachefs_kernel,bcachefs_errno,bcachefs_vstructs
-	# Cargo.toml still reports 1.39.7 in the 1.40.0 release.
-	export BCACHEFS_VERSION=${PV}
 	cargo_src_compile --frozen --bin bcachefs
 
 	local shell
@@ -94,7 +89,6 @@ src_compile() {
 	done
 
 	if use modules; then
-		unset RUSTC_BOOTSTRAP
 		local module_dir=${WORKDIR}/module
 		cargo_env "${CARGO}" run --frozen -p bcachefs-dkms -- \
 			"${module_dir}" "BCACHEFS_VERSION=${PV}" || die
