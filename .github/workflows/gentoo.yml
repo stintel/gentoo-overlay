@@ -41,6 +41,7 @@ jobs:
           docker run --detach --rm --name gentoo \
             -e FEATURES="-ipc-sandbox -network-sandbox -pid-sandbox" \
             -v "$GITHUB_WORKSPACE:/var/db/repos/stintel:ro" \
+            -v "$GITHUB_WORKSPACE/.github/ci/locale.gen:/etc/locale.gen:ro" \
             -v "$GITHUB_WORKSPACE/.github/ci/overlay.conf:/etc/portage/repos.conf/overlay.conf:ro" \
             -v "$GITHUB_WORKSPACE/.github/ci/package.accept_keywords:/etc/portage/package.accept_keywords/overlay:ro" \
             -v "$GITHUB_WORKSPACE/.github/ci/package.license:/etc/portage/package.license/overlay:ro" \
