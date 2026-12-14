@@ -11,6 +11,15 @@ concurrency:
 
 jobs:
   check:
+    name: amd64 (${{ matrix.libc }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - libc: glibc
+            stage: amd64-openrc
+          - libc: musl
+            stage: amd64-musl-llvm-openrc
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -26,6 +35,10 @@ jobs:
         id: changes
         run: |
           bash .github/ci/changed-packages.sh | tee "$RUNNER_TEMP/packages"
+          # Exercise both Rust and C toolchains on CI-only changes.
+          if [[ ! -s $RUNNER_TEMP/packages ]] && ! git diff --quiet HEAD^1 HEAD -- .github/ci .github/workflows/gentoo.yml; then
+            echo sys-fs/bcachefs-tools | tee "$RUNNER_TEMP/packages"
+          fi
           if [[ -s $RUNNER_TEMP/packages ]]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
@@ -34,6 +47,10 @@ jobs:
         id: gentoo
         if: steps.changes.outputs.build
         run: |
+          mounts=()
+          if [[ ${{ matrix.libc }} == glibc ]]; then
+            mounts+=(-v "$GITHUB_WORKSPACE/.github/ci/locale.gen:/etc/locale.gen:ro")
+          fi
           # Docker drops CAP_SYS_ADMIN, so Portage cannot unshare IPC,
           # network or PID namespaces. Disable only those three features
           # to avoid repeated EPERM warnings. Keep the filesystem sandboxes
@@ -41,25 +58,29 @@ jobs:
           docker run --detach --rm --name gentoo \
             -e FEATURES="-ipc-sandbox -network-sandbox -pid-sandbox" \
             -v "$GITHUB_WORKSPACE:/var/db/repos/stintel:ro" \
-            -v "$GITHUB_WORKSPACE/.github/ci/locale.gen:/etc/locale.gen:ro" \
+            "${mounts[@]}" \
             -v "$GITHUB_WORKSPACE/.github/ci/overlay.conf:/etc/portage/repos.conf/overlay.conf:ro" \
             -v "$GITHUB_WORKSPACE/.github/ci/package.accept_keywords:/etc/portage/package.accept_keywords/overlay:ro" \
             -v "$GITHUB_WORKSPACE/.github/ci/package.license:/etc/portage/package.license/overlay:ro" \
             -v "$GITHUB_WORKSPACE/.github/ci/package.use:/etc/portage/package.use/overlay:ro" \
             -w /var/db/repos/stintel \
-            gentoo/stage3:amd64-openrc sleep infinity
+            gentoo/stage3:${{ matrix.stage }} sleep infinity
           docker exec gentoo bash -c 'echo "verbose = off" >> /etc/wgetrc'
 
       - name: Sync Gentoo and GURU
         if: steps.changes.outputs.build
         run: docker exec gentoo emaint sync -a
 
+      - name: Configure musl toolchain
+        if: steps.changes.outputs.build && matrix.libc == 'musl'
+        run: docker exec gentoo bash -l .github/ci/musl.sh
+
       - name: Install pkgcheck
-        if: steps.changes.outputs.build
+        if: steps.changes.outputs.build && matrix.libc == 'glibc'
         run: docker exec gentoo emerge --getbinpkg --oneshot dev-util/pkgcheck
 
       - name: Check packages with pkgcheck
-        if: steps.changes.outputs.build
+        if: steps.changes.outputs.build && matrix.libc == 'glibc'
         run: xargs docker exec gentoo pkgcheck scan --exit=error < "$RUNNER_TEMP/packages"
 
       - name: Build packages with Portage
