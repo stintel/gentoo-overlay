@@ -51,6 +51,8 @@ BDEPEND="
 	verify-sig? ( >=sec-keys/openpgp-keys-kentoverstreet-20241012 )
 "
 
+PATCHES=( "${FILESDIR}/${P}-musl-tgkill.patch" )
+
 pkg_setup() {
 	llvm-r2_pkg_setup
 	# Kernels without compatible Rust support use the bundled Rust bindings.
