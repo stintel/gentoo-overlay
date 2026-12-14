@@ -51,7 +51,10 @@ BDEPEND="
 	verify-sig? ( >=sec-keys/openpgp-keys-kentoverstreet-20241012 )
 "
 
-PATCHES=( "${FILESDIR}/${P}-musl-tgkill.patch" )
+PATCHES=(
+	"${FILESDIR}/${P}-musl-tgkill.patch"
+	"${FILESDIR}/${P}-bindgen-latent-entropy.patch"
+)
 
 pkg_setup() {
 	llvm-r2_pkg_setup
