@@ -1,0 +1,18 @@
+https://evilpiepirate.org/git/bcachefs-tools.git/commit/?id=7b8cebb261d5f8f6a41205588c9681c63a40ee9b
+From: beviu <contact@beviu.com>
+Date: Sat, 12 Dec 2026 21:43:21 +0100
+Subject: stacktrace: use syscall(SYS_tgkill) instead of tgkill
+
+musl doesn't have a tgkill wrapper.
+
+--- a/os/linux_user/stacktrace.rs
++++ b/os/linux_user/stacktrace.rs
+@@ -113,7 +113,7 @@ pub unsafe fn save_tsk(task: *mut c::task_struct, store: *mut c_ulong, size: usi
+     let r = Request { store, size, skipnr, target: pid, nr: AtomicUsize::new(0), done: AtomicBool::new(false) };
+     BT_IN_FLIGHT.store(ptr::from_ref(&r).cast_mut(), Release);
+
+-    if unsafe { libc::tgkill(libc::getpid(), pid, libc::SIGRTMIN()) } == 0 {
++    if unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), pid, libc::SIGRTMIN()) } == 0 {
+         while !r.done.load(Acquire) {
+             std::thread::yield_now();
+         }
