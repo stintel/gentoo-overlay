@@ -1,0 +1,9 @@
+Leave incoming calls pending so another Telegram session can answer.
+
+--- a/call.cpp
++++ b/call.cpp
+@@ -195,4 +195,2 @@
+                                   time(NULL), PURPLE_MESSAGE_SYSTEM);
+-
+-            discardCall(call.id_, transceiver);
+         }
