@@ -1,0 +1,164 @@
+From 2e39ba4615d975ff57a7b78ee6045b7996d7bd09 Mon Sep 17 00:00:00 2001
+From: Stijn Tintel <stijn@linux-ipv6.be>
+Date: Tue, 15 Dec 2026 13:05:07 +0200
+Subject: btree/key_cache: Drop transaction locks for cuckoo table growth
+
+On bcachefs 1.40.1 with Linux 6.18.67-gentoo-dist-hardened,
+check_reconcile_work() failed twice after reporting 100% progress.
+
+[24604.459164] bcachefs (9468f03f-95ce-478c-bfff-4b422f685366): check_reconcile_work_data_btrees 100%, done 230827/228898 nodes, at extents:5188146770730811492:26387032:U32_MAX
+[24609.539703] bcachefs (9468f03f-95ce-478c-bfff-4b422f685366): check_reconcile_work(): error ENOMEM_btree_key_cache_insert at btree/key_cache/fill.rs:160 - failure 1, not retried automatically for 3450s
+
+[26090.072191] bcachefs (9468f03f-95ce-478c-bfff-4b422f685366): check_reconcile_work_data_btrees 100%, done 230316/228898 nodes, at extents:5188146770730811446:31956992:U32_MAX
+[26098.082007] bcachefs (9468f03f-95ce-478c-bfff-4b422f685366): check_reconcile_work(): error ENOMEM_btree_key_cache_insert at btree/key_cache/fill.rs:160 - failure 2, not retried automatically for 5952s
+
+make_room() checks how full the cuckoo table is. Even if most slots
+are empty, the slots a particular key can use may all be taken. If
+we can't move any of those entries elsewhere, insert_new() tries to
+grow the table while we hold the btree leaf write lock with memory
+reclaim disabled.
+
+On Linux 6.18 and earlier, disabling reclaim prevents kvmalloc()
+from falling back to vmalloc(). If kvmalloc() can't find a large
+enough block of contiguous physical memory, the allocation fails
+even with plenty of free RAM. Linux 6.19 added support for this
+fallback in commit c6307674ed82, but direct reclaim is still
+disabled here.
+
+Try to insert the key under the leaf write lock without allocating
+memory. This keeps the insert in sync with updates to the leaf.
+If the key won't fit, release the write lock and drop the transaction
+locks before growing the table. grow() already checks if another
+thread grew the table in the meantime.
+
+Retake the locks and retry the insert. If the leaf changed while
+the locks were dropped, restart the transaction.
+
+Test a collision with six of eight slots free, two requests to grow
+the same table, a duplicate key and an allocation failure.
+
+Signed-off-by: Stijn Tintel <stijn@linux-ipv6.be>
+---
+ fs/btree/key_cache/fill.rs         | 27 ++++++++++++---------------
+ fs/data_structures/cuckoo/table.rs | 10 ++++++++++
+ fs/debug/tests/cuckoo.rs           | 38 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 60 insertions(+), 15 deletions(-)
+
+diff --git a/fs/btree/key_cache/fill.rs b/fs/btree/key_cache/fill.rs
+index 596ef0e62..1f628c3ef 100644
+--- a/fs/btree/key_cache/fill.rs
++++ b/fs/btree/key_cache/fill.rs
+@@ -15,7 +15,7 @@ use crate::data_structures::cuckoo::Entry;
+ use crate::debug::trace::events;
+ use crate::errcode::{BchError, Errcode};
+ use crate::format::Level;
+-use crate::locking::{six::{SixHold, SixLockType::SIX_LOCK_read}, MemallocFlags};
++use crate::locking::six::{SixHold, SixLockType::SIX_LOCK_read};
+ use crate::prt;
+ 
+ impl BtreeTrans<'_> {
+@@ -144,20 +144,17 @@ impl BtreeTrans<'_> {
+         ck.contents_mut().set_key(k);
+ 
+         let level = paths[path].level().expect("a key cache fill's btree path, at its node");
+-        self.node_lock_write(paths, path, level)?;
+-
+-        let ret = {
+-            let _noreclaim = MemallocFlags::noreclaim();
+-            bc.table.insert_new(unsafe { Entry::new(NonNull::from(&**ck)) })
+-        };
+-
+-        self.node_unlock_write(paths, path, level);
+-
+-        match ret {
+-            Ok(Ok(())) => Ok(true),
+-            /* raced with another fill? */
+-            Ok(Err(_)) => Ok(false),
+-            Err(_)     => fs.throw(Errcode::ENOMEM_btree_key_cache_insert),
++        loop {
++            self.node_lock_write(paths, path, level)?;
++            let ret = bc.table.try_insert_new(unsafe { Entry::new(NonNull::from(&**ck)) });
++            self.node_unlock_write(paths, path, level);
++
++            match ret {
++                Ok(inserted) => return Ok(inserted),
++                Err(grow) => t.drop_locks_do_in(paths, |_| {
++                    grow().map_err(|_| fs.err(Errcode::ENOMEM_btree_key_cache_insert))
++                })?,
++            }
+         }
+     }
+ 
+diff --git a/fs/data_structures/cuckoo/table.rs b/fs/data_structures/cuckoo/table.rs
+index 1fafbe18d..a4608c31d 100644
+--- a/fs/data_structures/cuckoo/table.rs
++++ b/fs/data_structures/cuckoo/table.rs
+@@ -265,6 +265,16 @@ impl<I: CuckooItem, S: CuckooHasher, const W: usize, M: Mode> Cuckoo<I, S, W, M>
+         }
+     }
+ 
++    /// Insert without allocating: true if inserted, false if the key was
++    /// present. On failure, call the returned function where allocation is
++    /// allowed, then retry. Even after make_room() a key can have no chain.
++    pub(crate) fn try_insert_new(&self, item: I) -> Result<bool, impl FnOnce() -> Result<(), AllocError> + '_> {
++        assert!(item.storable(), "cuckoo: an item that can't be in a table");
++        self.try_put(item, false, &read_lock())
++            .map(|old| old.is_none())
++            .map_err(|full| move || self.grow(full, false))
++    }
++
+     fn try_put(&self, item: I, replace: bool, g: &ReadGuard) -> Result<Option<I>, Full> {
+         let key = key_of(&item);
+ 
+diff --git a/fs/debug/tests/cuckoo.rs b/fs/debug/tests/cuckoo.rs
+index ae1dc8560..efee321bd 100644
+--- a/fs/debug/tests/cuckoo.rs
++++ b/fs/debug/tests/cuckoo.rs
+@@ -1041,6 +1041,44 @@ mod tests {
+         run("cuckoo", models)
+     }
+ 
++    #[test]
++    fn cuckoo_deferred_growth() {
++        run("cuckoo deferred growth", || {
++            struct Identity;
++            impl From<[u64; 2]> for Identity {
++                fn from(_: [u64; 2]) -> Self { Self }
++            }
++            impl core::hash::BuildHasher for Identity {
++                type Hasher = crate::util::hash::Fold;
++                fn build_hasher(&self) -> Self::Hasher { Self::Hasher::default() }
++            }
++
++            // At eight slots both choices for 0 and 8 are slot zero. At
++            // sixteen slots 8 can go in slot eight.
++            let t = Cuckoo::<u64, Identity>::default();
++            t.insert(0)?;
++            t.insert(1)?;
++            t.make_room()?;
++            assert_eq!(t.capacity(), 8);
++            let grow = t.try_insert_new(8).unwrap_err();
++            let raced = t.try_insert_new(8).unwrap_err();
++            assert_eq!(t.capacity(), 8);
++            assert!(!t.contains(&8));
++            grow()?;
++            raced()?;
++            assert_eq!(t.capacity(), 16);
++            assert!(matches!(t.try_insert_new(8), Ok(true)));
++            assert!(matches!(t.try_insert_new(8), Ok(false)));
++            assert_eq!(t.check().unwrap(), 3);
++
++            let failing = Cuckoo::<u64>::with_faults(Faults { alloc_fail: 1, ..Faults::default() });
++            let grow = failing.try_insert_new(1).unwrap_err();
++            assert!(grow().is_err());
++            assert_eq!(failing.check().unwrap(), 0);
++            Ok(())
++        })
++    }
++
+     #[test]
+     fn cuckoo_fill() {
+         run("cuckoo fill", fills)
+-- 
+cgit v1.3.1
+

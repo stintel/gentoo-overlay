@@ -54,6 +54,7 @@ BDEPEND="
 PATCHES=(
 	"${FILESDIR}/${P}-musl-tgkill.patch"
 	"${FILESDIR}/${P}-bindgen-latent-entropy.patch"
+	"${FILESDIR}/${P}-key-cache-deferred-growth.patch"
 )
 
 pkg_setup() {
