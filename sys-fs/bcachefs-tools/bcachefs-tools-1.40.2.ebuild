@@ -42,7 +42,6 @@ BDEPEND="
 	')
 	virtual/pkgconfig
 	modules? (
-		dev-util/bindgen
 		|| (
 			>=dev-lang/rust-bin-${RUST_MIN_VER}:*[rust-src]
 			>=dev-lang/rust-${RUST_MIN_VER}:*[rust-src]
@@ -50,12 +49,6 @@ BDEPEND="
 	)
 	verify-sig? ( >=sec-keys/openpgp-keys-kentoverstreet-20241012 )
 "
-
-PATCHES=(
-	"${FILESDIR}/${P}-musl-tgkill.patch"
-	"${FILESDIR}/${P}-bindgen-latent-entropy.patch"
-	"${FILESDIR}/${P}-key-cache-deferred-growth.patch"
-)
 
 pkg_setup() {
 	llvm-r2_pkg_setup
